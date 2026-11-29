@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
@@ -150,5 +150,181 @@ describe('notes list page', () => {
       },
       { timeout: 3000 },
     );
+  });
+});
+
+describe('notes export and import', () => {
+  it('downloads the export file when Export is clicked', async () => {
+    const exportDoc = {
+      app: 'notes-app',
+      type: 'notes-export',
+      version: 1,
+      exportedAt: '2026-11-29T09:00:00.000Z',
+      count: 1,
+      notes: [
+        {
+          title: 'Grocery list',
+          content: { type: 'doc', content: [] },
+          isPinned: true,
+          tags: ['home'],
+          createdAt: '2026-11-01T09:00:00.000Z',
+          updatedAt: '2026-11-02T10:30:00.000Z',
+        },
+      ],
+    };
+    globalThis.fetch = makeFetch([
+      ['/tags', jsonResponse(200, { success: true, data: [] })],
+      ['notes?', jsonResponse(200, { success: true, data: [groceryNote], meta })],
+      [
+        '/notes/export',
+        {
+          ok: true,
+          status: 200,
+          headers: {
+            get: (name) =>
+              name.toLowerCase() === 'content-disposition'
+                ? 'attachment; filename="notes-export.json"'
+                : null,
+          },
+          blob: () =>
+            Promise.resolve(new Blob([JSON.stringify(exportDoc)], { type: 'application/json' })),
+        },
+      ],
+    ]);
+
+    // The download is an anchor click; capture it instead of navigating.
+    let clickedLink = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function captureClick() {
+        clickedLink = this;
+      });
+
+    renderList();
+    await screen.findByRole('link', { name: /Grocery list/ });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+    expect(
+      await screen.findByText('Exported your notes to notes-export.json.'),
+    ).toBeInTheDocument();
+
+    const exportCall = globalThis.fetch.mock.calls.find(([url]) =>
+      String(url).includes('/notes/export'),
+    );
+    expect(exportCall).toBeTruthy();
+    expect(String(exportCall[0])).toContain('/api/v1/notes/export');
+    expect(clickedLink).toBeTruthy();
+    expect(clickedLink.download).toBe('notes-export.json');
+    expect(String(clickedLink.href)).toContain('blob:');
+    clickSpy.mockRestore();
+  });
+
+  it('rejects a file that is not JSON and never calls the import API', async () => {
+    globalThis.fetch = makeFetch([
+      ['/tags', jsonResponse(200, { success: true, data: [] })],
+      ['notes?', jsonResponse(200, { success: true, data: [groceryNote], meta })],
+    ]);
+
+    const { container } = renderList();
+    await screen.findByRole('link', { name: /Grocery list/ });
+
+    const input = container.querySelector('input[type="file"]');
+    expect(input).toBeTruthy();
+    fireEvent.change(input, {
+      target: { files: [new File(['{ not json'], 'broken.json', { type: 'application/json' })] },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That file is not valid JSON');
+    const importCalls = globalThis.fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/notes/import'),
+    );
+    expect(importCalls).toHaveLength(0);
+  });
+
+  it('imports a file, shows the summary with skipped notes and reloads the list', async () => {
+    let listCalls = 0;
+    let importBody = null;
+    globalThis.fetch = jest.fn((url, init) => {
+      const target = String(url);
+      if (target.includes('/auth/me') || target.includes('/auth/refresh')) {
+        return Promise.resolve(jsonResponse(401, unauthorized));
+      }
+      if (target.includes('/notes/import')) {
+        importBody = JSON.parse(init.body);
+        return Promise.resolve(
+          jsonResponse(200, {
+            success: true,
+            data: {
+              imported: 2,
+              skipped: 1,
+              errors: [{ index: 2, message: 'title: Title must be at most 200 characters' }],
+            },
+          }),
+        );
+      }
+      if (target.includes('/tags')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: [] }));
+      }
+      if (target.includes('notes?')) {
+        listCalls += 1;
+        return Promise.resolve(jsonResponse(200, { success: true, data: [groceryNote], meta }));
+      }
+      return Promise.reject(new Error(`unexpected fetch: ${target}`));
+    });
+
+    const { container } = renderList();
+    await screen.findByRole('link', { name: /Grocery list/ });
+
+    const validDoc = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello' }] }],
+    };
+    const file = new File(
+      [
+        JSON.stringify({
+          type: 'notes-export',
+          notes: [
+            {
+              id: 'a1',
+              title: 'From file one',
+              content: validDoc,
+              isPinned: true,
+              tags: ['backup'],
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-02T00:00:00.000Z',
+            },
+            { id: 'a2', title: 'From file two', content: validDoc },
+            { title: 'x'.repeat(201), content: validDoc },
+          ],
+        }),
+      ],
+      'notes-export.json',
+      { type: 'application/json' },
+    );
+
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [file] },
+    });
+
+    expect(await screen.findByText('Imported 2 of 3 notes.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Note 3: title: Title must be at most 200 characters'),
+    ).toBeInTheDocument();
+
+    // Only the fields the import endpoint accepts are posted - ids and
+    // timestamps from the export file would fail the strict create schema.
+    expect(importBody).toBeTruthy();
+    expect(importBody.notes).toHaveLength(3);
+    expect(importBody.notes[0]).not.toHaveProperty('id');
+    expect(importBody.notes[0]).not.toHaveProperty('createdAt');
+    expect(importBody.notes[0]).toMatchObject({
+      title: 'From file one',
+      isPinned: true,
+      tags: ['backup'],
+    });
+
+    // The list refreshed so the imported notes appear without a manual reload.
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 });
