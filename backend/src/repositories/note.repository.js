@@ -100,6 +100,17 @@ async function list(userId, { q, tag, pinned, sort = 'updated_desc', page, limit
   return { rows: rows.map(mapListNote), total };
 }
 
+// Export query: every note the user owns with full content, newest first.
+// No pagination and no column list - unlike list(), this is the one read
+// that legitimately carries the editor JSON for the whole notebook.
+async function findAllForUser(userId, trx = knex) {
+  const rows = await trx('notes')
+    .where({ user_id: userId })
+    .orderBy('updated_at', 'desc')
+    .orderBy('id', 'asc');
+  return rows.map(mapNote);
+}
+
 // One extra query per page (rather than a join per row) to attach tag names;
 // ordered by name so list items always present tags in the same order.
 async function findTagsForNotes(noteIds, userId, trx = knex) {
@@ -146,4 +157,12 @@ async function remove(id, userId, trx = knex) {
   return deleted > 0;
 }
 
-module.exports = { findByIdForUser, list, findTagsForNotes, create, update, remove };
+module.exports = {
+  findByIdForUser,
+  list,
+  findAllForUser,
+  findTagsForNotes,
+  create,
+  update,
+  remove,
+};

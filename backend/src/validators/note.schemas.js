@@ -51,6 +51,17 @@ const updateNoteSchema = z
     message: 'At least one field is required',
   });
 
+// Export/import slice: only the batch envelope is validated here - a note
+// array of 1-50 entries. Each entry is then checked against createNoteSchema
+// inside the service, so one bad note is reported with its index instead of
+// failing the whole file.
+const importNotesSchema = z.strictObject({
+  notes: z
+    .array(z.unknown())
+    .min(1, 'notes must contain at least one note')
+    .max(50, 'notes can contain at most 50 notes'),
+});
+
 const SORTS = [
   'updated_desc',
   'updated_asc',
@@ -156,6 +167,7 @@ function validateParams(schema) {
 module.exports = {
   createNoteSchema,
   updateNoteSchema,
+  importNotesSchema,
   listQuerySchema,
   noteIdParamSchema,
   validate,

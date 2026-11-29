@@ -37,6 +37,32 @@ const notesController = {
     await notesService.remove(req.user.id, req.params.id);
     res.status(204).end();
   }),
+
+  // Export file: the body is the export document itself rather than the API
+  // envelope, so the download round-trips straight back into POST /import.
+  exportNotes: asyncHandler(async (req, res) => {
+    const notes = await notesService.exportNotes(req.user.id);
+    res
+      .status(200)
+      .set('Content-Disposition', 'attachment; filename="notes-export.json"')
+      .set('Cache-Control', 'no-store')
+      .json({
+        app: 'notes-app',
+        type: 'notes-export',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        count: notes.length,
+        notes,
+      });
+  }),
+
+  // Import batch: 200 with the per-note outcome (imported, skipped, errors)
+  // in the standard success envelope; the route already rejected a malformed
+  // batch with 400 before this runs.
+  importNotes: asyncHandler(async (req, res) => {
+    const result = await notesService.importNotes(req.user.id, req.body);
+    res.status(200).json({ success: true, data: result });
+  }),
 };
 
 module.exports = notesController;
