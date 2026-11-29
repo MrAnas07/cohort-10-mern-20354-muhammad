@@ -150,4 +150,51 @@ const api = {
   del: (path) => request(path, { method: 'DELETE' }),
 };
 
+function fetchExport() {
+  return fetch(`${resolveBaseUrl()}/notes/export`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+}
+
+// Export downloads a file, not an envelope: on success the body is returned
+// as a Blob plus the filename from Content-Disposition; on failure the usual
+// { error } envelope is normalised like every other call, including one
+// silent refresh on 401 to match request().
+export async function exportNotes() {
+  let response = await fetchExport();
+  if (response.status === 401 && (await refreshSession())) {
+    response = await fetchExport();
+  }
+
+  if (!response.ok) {
+    let payload = null;
+    try {
+      payload = JSON.parse(await response.text());
+    } catch {
+      payload = null;
+    }
+    const envelope = (payload && payload.error) || {};
+    const error = new ApiError(envelope.message || `Export failed with status ${response.status}`, {
+      status: response.status,
+      code: envelope.code || '',
+    });
+    if (response.status === 401) {
+      notifyUnauthorized(error);
+    }
+    throw error;
+  }
+
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return { blob: await response.blob(), filename: match ? match[1] : 'notes-export.json' };
+}
+
+// Import posts the notes array and returns the per-note summary
+// { imported, skipped, errors } through the shared envelope handling.
+export function importNotes(notes) {
+  return request('/notes/import', { method: 'POST', body: { notes } });
+}
+
 export default api;

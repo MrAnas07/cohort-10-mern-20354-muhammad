@@ -220,6 +220,15 @@ a:hover {
   color: var(--success);
 }
 
+.banner-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.banner-list li {
+  font-size: 13px;
+}
+
 .auth-switch {
   margin: 20px 0 0;
   color: var(--text-muted);
@@ -301,6 +310,13 @@ a:hover {
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 8px;
+}
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .checkbox-inline {
@@ -728,6 +744,17 @@ a:hover {
 
   .page-head .btn {
     width: 100%;
+    text-align: center;
+  }
+
+  /* Export/Import/New note share one full-width row instead of stacking. */
+  .page-head-actions {
+    width: 100%;
+  }
+
+  .page-head-actions .btn {
+    flex: 1;
+    width: auto;
     text-align: center;
   }
 }
