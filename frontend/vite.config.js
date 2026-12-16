@@ -10,7 +10,9 @@ export default defineConfig({
     // work without involving CORS. Set VITE_API_BASE_URL in .env only when the
     // API lives somewhere else (for example an absolute production URL).
     proxy: {
-      '/api': 'http://localhost:4000',
+      // ws: true also forwards the Socket.IO websocket upgrade on
+      // /api/v1/socket.io, so realtime stays same-origin like the REST calls.
+      '/api': { target: 'http://localhost:4000', ws: true },
     },
   },
 });

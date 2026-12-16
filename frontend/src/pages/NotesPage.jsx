@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import api, { ApiError } from '../lib/api';
+import useNoteEvents from '../hooks/useNoteEvents';
 
 // Notes list (architecture 5.3 #6): one page of excerpts per request, with
 // debounced search, tag and pinned filters, and a sort control. Rows never
@@ -14,6 +15,10 @@ const SORT_OPTIONS = [
 ];
 
 const SEARCH_DEBOUNCE_MS = 300;
+
+// Coalescing window for bursts of socket events (an import, a fast sequence
+// of edits from another tab) so a burst costs one refetch, not one per event.
+const REALTIME_REFRESH_MS = 400;
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -43,6 +48,31 @@ export default function NotesPage() {
   // slow page-1 reply cannot overwrite the page-2 reply that followed it.
   const requestSeq = useRef(0);
 
+  // A note deleted in another session lands here from the editor with a
+  // one-shot notice in the router state; it clears on the next navigation.
+  const location = useLocation();
+  const notice = location.state && location.state.notice;
+
+  // Realtime refresh: any note event can change this page (new row, edited
+  // row, removal, or filter/sort/page movement), so refetch through the
+  // same API call the page already makes instead of patching rows locally
+  // - filters and pagination stay server-true. Events are coalesced into
+  // one request, and the silent flag keeps the current rows on screen so a
+  // socket event never flashes "Loading notes..." over live content.
+  const silentRefresh = useRef(false);
+  const realtimeTimer = useRef(null);
+
+  useNoteEvents(() => {
+    silentRefresh.current = true;
+    if (realtimeTimer.current) clearTimeout(realtimeTimer.current);
+    realtimeTimer.current = setTimeout(() => {
+      realtimeTimer.current = null;
+      setReload((count) => count + 1);
+    }, REALTIME_REFRESH_MS);
+  });
+
+  useEffect(() => () => clearTimeout(realtimeTimer.current), []);
+
   // Debounce the search box into the query the API actually receives.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -63,7 +93,8 @@ export default function NotesPage() {
     params.set('sort', sort);
     params.set('page', String(page));
 
-    setStatus('loading');
+    if (!silentRefresh.current) setStatus('loading');
+    silentRefresh.current = false;
     setError('');
     api
       .get(`/notes?${params.toString()}`, { full: true })
@@ -130,6 +161,12 @@ export default function NotesPage() {
           New note
         </Link>
       </div>
+
+      {notice && (
+        <div className="banner banner-info" role="status">
+          <p>{notice}</p>
+        </div>
+      )}
 
       <div className="note-controls">
         <div className="field control-search">

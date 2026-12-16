@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import RichTextEditor from '../components/RichTextEditor';
 import api, { ApiError, fieldErrorsFrom } from '../lib/api';
 import { EMPTY_DOC } from '../lib/editorDoc';
+import useNoteEvents from '../hooks/useNoteEvents';
 
 // Note editor serving both /notes/new (create) and /notes/:id (read, edit,
 // delete, pin). Content is TipTap doc JSON end to end (architecture 5.3 #7):
@@ -60,7 +61,15 @@ export default function NoteEditorPage() {
   const [savedNote, setSavedNote] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // The open note changed in another session: a calm banner with an
+  // explicit reload, so a remote write never silently discards the screen.
+  const [remoteUpdate, setRemoteUpdate] = useState(false);
   const cancelDeleteRef = useRef(null);
+  // Synchronous mirrors of saving / deleting for the socket handlers: an
+  // event can land the same millisecond a save starts, before React has
+  // committed the state change, and the echo guards must be accurate then.
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
   // Filled by RichTextEditor's onCreate with { getJSON, isDirty, markClean };
   // a ref keeps the save path free of editor-state re-renders.
   const contentControl = useRef(null);
@@ -108,6 +117,27 @@ export default function NoteEditorPage() {
     };
   }, [id, isCreate, reload]);
 
+  // Realtime for the open note (backend feature/backend/realtime-notes).
+  // The user's own writes echo back through the same socket: a save in
+  // flight or an identical updatedAt marks that echo, so the banner only
+  // ever announces someone else's change. A remote delete leaves for the
+  // list instead of staring at a form whose row is gone.
+  useNoteEvents(({ event, payload }) => {
+    if (isCreate || !payload || payload.id !== id) return;
+    if (event === 'note:deleted') {
+      if (deletingRef.current) return;
+      navigate('/notes', {
+        replace: true,
+        state: { notice: 'That note was deleted in another session.' },
+      });
+      return;
+    }
+    if (event !== 'note:updated') return;
+    if (savingRef.current) return;
+    if (payload.updatedAt === updatedAt) return;
+    setRemoteUpdate(true);
+  });
+
   async function handleSubmit(event) {
     event.preventDefault();
     setFormError('');
@@ -134,6 +164,7 @@ export default function NoteEditorPage() {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const control = contentControl.current;
@@ -168,11 +199,13 @@ export default function NoteEditorPage() {
         setFormError('Could not reach the server. Check your connection and try again.');
       }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleDelete() {
+    deletingRef.current = true;
     setDeleting(true);
     setFormError('');
     try {
@@ -182,6 +215,7 @@ export default function NoteEditorPage() {
       setFormError(networkMessage(error));
       setConfirmingDelete(false);
     } finally {
+      deletingRef.current = false;
       setDeleting(false);
     }
   }
@@ -257,6 +291,21 @@ export default function NoteEditorPage() {
         <p className="banner banner-success" role="status">
           Changes saved.
         </p>
+      )}
+      {remoteUpdate && (
+        <div className="banner banner-info" role="status">
+          <p>This note was changed in another session.</p>
+          <button
+            className="btn btn-inline"
+            type="button"
+            onClick={() => {
+              setRemoteUpdate(false);
+              setReload((count) => count + 1);
+            }}
+          >
+            Reload note
+          </button>
+        </div>
       )}
 
       <form className="form" noValidate onSubmit={handleSubmit}>
