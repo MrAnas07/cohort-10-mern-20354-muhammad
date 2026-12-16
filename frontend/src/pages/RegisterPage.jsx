@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { NotebookPen } from 'lucide-react';
 import PasswordField from '../components/PasswordField';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, fieldErrorsFrom } from '../lib/api';
@@ -68,8 +69,15 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="auth-card">
+    <div className="auth-card page">
+      <div className="auth-brand">
+        <span className="brand-mark" aria-hidden="true">
+          <NotebookPen size={16} />
+        </span>
+        <span>Notes</span>
+      </div>
       <h1 className="auth-title">Create your account</h1>
+      <p className="auth-lede">A place for your notes, lists and working drafts.</p>
       {formError && (
         <p className="banner banner-error" role="alert">
           {formError}

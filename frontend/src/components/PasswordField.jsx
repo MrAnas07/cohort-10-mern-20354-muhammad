@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
-// Labeled password input with a show/hide toggle (Phase 07 UX list). Error
-// text is wired to the input through aria-describedby for screen readers.
+// Labeled password input with an icon show/hide toggle. Error text is wired
+// to the input through aria-describedby for screen readers, and the toggle
+// carries its own aria-label so it never reads as an unnamed button.
 export default function PasswordField({ id, label, value, onChange, error, autoComplete }) {
   const [revealed, setRevealed] = useState(false);
 
@@ -23,11 +25,16 @@ export default function PasswordField({ id, label, value, onChange, error, autoC
           aria-describedby={error ? `${id}-error` : undefined}
         />
         <button
-          className="btn btn-quiet btn-inline"
+          className="btn btn-quiet btn-inline password-toggle"
           type="button"
+          aria-label={revealed ? 'Hide password' : 'Show password'}
           onClick={() => setRevealed((current) => !current)}
         >
-          {revealed ? 'Hide' : 'Show'}
+          {revealed ? (
+            <EyeOff size={16} aria-hidden="true" />
+          ) : (
+            <Eye size={16} aria-hidden="true" />
+          )}
         </button>
       </div>
       {error && (

@@ -467,6 +467,17 @@ select.input {
   letter-spacing: -0.01em;
 }
 
+.auth-lede {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.password-toggle {
+  min-width: 42px;
+  padding: 6px 8px;
+}
+
 .auth-switch {
   margin: var(--space-5) 0 0;
   padding-top: var(--space-4);
