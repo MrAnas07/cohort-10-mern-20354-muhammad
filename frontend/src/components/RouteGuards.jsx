@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 function SessionPending() {
   return (
     <p className="route-loading" role="status">
+      <span className="spinner" aria-hidden="true" />
       Checking your session…
     </p>
   );

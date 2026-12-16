@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import initials from '../lib/initials';
 import api from '../lib/api';
 
 // Account overview for the signed-in user. GET /auth/me is re-read on mount
@@ -61,6 +63,7 @@ export default function ProfilePage() {
 
       {status === 'loading' && !profile && (
         <p className="route-loading" role="status">
+          <span className="spinner" aria-hidden="true" />
           Loading profile…
         </p>
       )}
@@ -80,15 +83,17 @@ export default function ProfilePage() {
 
       {profile && (
         <div className="profile-card">
+          <div className="profile-head">
+            <span className="profile-avatar" aria-hidden="true">
+              {initials(profile.fullName)}
+            </span>
+            <div>
+              <p className="profile-name">{profile.fullName}</p>
+              <p className="profile-email">{profile.email}</p>
+            </div>
+          </div>
+
           <dl className="profile-list">
-            <div className="profile-row">
-              <dt>Name</dt>
-              <dd>{profile.fullName}</dd>
-            </div>
-            <div className="profile-row">
-              <dt>Email</dt>
-              <dd>{profile.email}</dd>
-            </div>
             <div className="profile-row">
               <dt>Member since</dt>
               <dd>{formatDate(profile.createdAt)}</dd>
@@ -101,6 +106,7 @@ export default function ProfilePage() {
 
           <div className="profile-actions">
             <button className="btn" type="button" onClick={handleSignOut} disabled={signingOut}>
+              <LogOut size={15} aria-hidden="true" />
               {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           </div>

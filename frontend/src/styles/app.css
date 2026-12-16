@@ -511,8 +511,13 @@ select.input {
 
 .page-lede {
   max-width: 56ch;
-  margin: 0;
+  margin: 0 0 var(--space-5);
   color: var(--text-muted);
+}
+
+/* Inside the head row the section spacing comes from .page-head instead. */
+.page-head .page-lede {
+  margin-bottom: 0;
 }
 
 .route-loading {

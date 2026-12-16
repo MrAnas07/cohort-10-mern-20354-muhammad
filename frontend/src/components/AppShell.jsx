@@ -1,17 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { FileText, LogOut, NotebookPen, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-
-// Two-letter monogram for the user chip: initials read better than a gravatar
-// here, and the name stays visible next to it for the human confirmation.
-function initials(fullName) {
-  return String(fullName || '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('');
-}
+import initials from '../lib/initials';
 
 // Application chrome: brand and primary nav on the left, session controls on
 // the right. NavLink marks the active destination with aria-current, which
