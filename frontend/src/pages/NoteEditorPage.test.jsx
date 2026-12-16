@@ -1,12 +1,46 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import { AuthProvider } from '../context/AuthContext';
 import NoteEditorPage from './NoteEditorPage.jsx';
 
 // Editor contract (architecture 5.3 #7-#10): create posts title + doc-shaped
 // content + tags, an edit loads GET /notes/:id and PATCHes changed fields,
-// and a missing/foreign id lands on the friendly 404 state.
+// and a missing/foreign id lands on the friendly 404 state. The socket is
+// mocked so realtime events can be fired without a server.
+
+jest.mock('socket.io-client', () => ({ io: jest.fn() }));
+
+function makeFakeSocket() {
+  const listeners = new Map();
+  return {
+    on: jest.fn((event, listener) => {
+      listeners.set(event, [...(listeners.get(event) || []), listener]);
+    }),
+    off: jest.fn((event, listener) => {
+      listeners.set(
+        event,
+        (listeners.get(event) || []).filter((fn) => fn !== listener),
+      );
+    }),
+    disconnect: jest.fn(),
+    fire(event, payload) {
+      for (const listener of listeners.get(event) || []) listener(payload);
+    },
+  };
+}
+
+function lastSocket() {
+  return io.mock.results[io.mock.results.length - 1].value;
+}
+
+const sessionUser = {
+  id: 'u1',
+  fullName: 'Ada Lovelace',
+  email: 'ada@example.com',
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
 
 // TipTap itself is replaced by a textarea stand-in that speaks the same
 // { getJSON, isDirty, markClean } contract, so these tests exercise the page
@@ -108,11 +142,13 @@ const storedNote = {
 function makeFetch(extraRoutes) {
   return jest.fn((url) => {
     const target = String(url);
-    if (target.includes('/auth/me') || target.includes('/auth/refresh')) {
-      return Promise.resolve(jsonResponse(401, unauthorized));
-    }
+    // Explicit routes win, so a test can opt into an authenticated session
+    // via an /auth/me entry; everyone else keeps the signed-out default.
     for (const [needle, response] of extraRoutes) {
       if (target.includes(needle)) return Promise.resolve(response);
+    }
+    if (target.includes('/auth/me') || target.includes('/auth/refresh')) {
+      return Promise.resolve(jsonResponse(401, unauthorized));
     }
     return Promise.reject(new Error(`unexpected fetch: ${target}`));
   });
@@ -147,6 +183,7 @@ function renderDetail(path = '/notes/n1') {
 
 afterEach(() => {
   delete globalThis.fetch;
+  io.mockReset();
 });
 
 describe('note editor - create', () => {
@@ -295,5 +332,112 @@ describe('note editor - detail and edit', () => {
     expect(await screen.findByRole('heading', { name: 'Note not found' })).toBeInTheDocument();
     expect(screen.getByText(/belongs to another account/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to notes' })).toHaveAttribute('href', '/notes');
+  });
+});
+
+describe('note editor - realtime events', () => {
+  it('offers a calm reload when the open note changes in another session', async () => {
+    io.mockImplementation(() => makeFakeSocket());
+    const remoteNote = {
+      ...storedNote,
+      title: 'Grocery list v3',
+      updatedAt: '2026-11-03T11:00:00.000Z',
+    };
+    let noteGets = 0;
+    globalThis.fetch = jest.fn((url) => {
+      const target = String(url);
+      if (target.includes('/auth/me')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: { user: sessionUser } }));
+      }
+      if (target.includes('/notes/n1')) {
+        noteGets += 1;
+        const note = noteGets === 1 ? storedNote : remoteNote;
+        return Promise.resolve(jsonResponse(200, { success: true, data: { note } }));
+      }
+      return Promise.reject(new Error(`unexpected fetch: ${target}`));
+    });
+
+    renderDetail();
+
+    const titleInput = await screen.findByLabelText('Title');
+    await waitFor(() => expect(titleInput).toHaveValue('Grocery list'));
+    await waitFor(() => expect(io).toHaveBeenCalledTimes(1));
+
+    // Someone else's write: a different updatedAt than the loaded note.
+    lastSocket().fire('note:updated', remoteNote);
+
+    expect(
+      await screen.findByText('This note was changed in another session.'),
+    ).toBeInTheDocument();
+    // The form is left exactly as it was until the reader chooses to reload.
+    expect(screen.getByLabelText('Title')).toHaveValue('Grocery list');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reload note' }));
+
+    expect(await screen.findByDisplayValue('Grocery list v3')).toBeInTheDocument();
+    expect(screen.queryByText('This note was changed in another session.')).not.toBeInTheDocument();
+    expect(noteGets).toBe(2);
+  });
+
+  it('stays quiet when the user’s own save echoes back over the socket', async () => {
+    io.mockImplementation(() => makeFakeSocket());
+    globalThis.fetch = makeFetch([
+      ['/auth/me', jsonResponse(200, { success: true, data: { user: sessionUser } })],
+      ['/notes/n1', jsonResponse(200, { success: true, data: { note: storedNote } })],
+    ]);
+
+    renderDetail();
+
+    const titleInput = await screen.findByLabelText('Title');
+    await waitFor(() => expect(titleInput).toHaveValue('Grocery list'));
+    await waitFor(() => expect(io).toHaveBeenCalledTimes(1));
+
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Grocery list v2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Changes saved.');
+
+    // The server echoes the same write to the author's own room: same id,
+    // same updatedAt as the PATCH response the form already holds.
+    lastSocket().fire('note:updated', { ...storedNote, title: 'Grocery list v2' });
+
+    expect(screen.queryByText('This note was changed in another session.')).not.toBeInTheDocument();
+  });
+
+  it('leaves for the list with a notice when the note is deleted elsewhere', async () => {
+    io.mockImplementation(() => makeFakeSocket());
+    globalThis.fetch = makeFetch([
+      ['/auth/me', jsonResponse(200, { success: true, data: { user: sessionUser } })],
+      ['/notes/n1', jsonResponse(200, { success: true, data: { note: storedNote } })],
+    ]);
+
+    function NoticeProbe() {
+      const location = useLocation();
+      const notice = location.state && location.state.notice;
+      return <p>{notice ? `List notice: ${notice}` : 'Notes list'}</p>;
+    }
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/notes/n1']}>
+          <Routes>
+            <Route path="/notes/:id" element={<NoteEditorPage />} />
+            <Route path="/notes" element={<NoticeProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+
+    const titleInput = await screen.findByLabelText('Title');
+    await waitFor(() => expect(titleInput).toHaveValue('Grocery list'));
+    await waitFor(() => expect(io).toHaveBeenCalledTimes(1));
+
+    lastSocket().fire('note:deleted', { id: 'n1' });
+
+    expect(
+      await screen.findByText(/List notice: That note was deleted in another session\./),
+    ).toBeInTheDocument();
+    // The editor is gone: no dead form left behind.
+    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
   });
 });

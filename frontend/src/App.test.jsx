@@ -3,7 +3,12 @@ import App from './App.jsx';
 
 // Shell + router smoke tests: a visitor is bounced to the login form, a
 // signed-in user lands on the notes list with their name in the header.
-// fetch is stubbed per scenario - no server involved.
+// fetch is stubbed per scenario - no server involved. The realtime socket
+// is mocked so mounting the notes list never opens a real connection.
+
+jest.mock('socket.io-client', () => ({
+  io: jest.fn(() => ({ on: jest.fn(), off: jest.fn(), disconnect: jest.fn() })),
+}));
 
 function jsonResponse(status, body) {
   return {

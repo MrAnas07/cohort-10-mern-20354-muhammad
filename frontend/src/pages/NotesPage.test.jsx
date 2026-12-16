@@ -1,12 +1,39 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import { AuthProvider } from '../context/AuthContext';
 import NotesPage from './NotesPage.jsx';
 
 // List contract (architecture 5.3 #6): GET /notes with q/tag/pinned/sort/page
 // in the query, a meta block for pagination, excerpt-only rows, and real
-// loading / empty / error states. fetch is stubbed per scenario.
+// loading / empty / error states. fetch is stubbed per scenario. The socket
+// is mocked so realtime events can be fired without a server.
+
+jest.mock('socket.io-client', () => ({ io: jest.fn() }));
+
+function makeFakeSocket() {
+  const listeners = new Map();
+  return {
+    on: jest.fn((event, listener) => {
+      listeners.set(event, [...(listeners.get(event) || []), listener]);
+    }),
+    off: jest.fn((event, listener) => {
+      listeners.set(
+        event,
+        (listeners.get(event) || []).filter((fn) => fn !== listener),
+      );
+    }),
+    disconnect: jest.fn(),
+    fire(event, payload) {
+      for (const listener of listeners.get(event) || []) listener(payload);
+    },
+  };
+}
+
+function lastSocket() {
+  return io.mock.results[io.mock.results.length - 1].value;
+}
 
 function jsonResponse(status, body) {
   return {
@@ -36,20 +63,22 @@ const groceryNote = {
 function makeFetch(routes) {
   return jest.fn((url) => {
     const target = String(url);
-    if (target.includes('/auth/me') || target.includes('/auth/refresh')) {
-      return Promise.resolve(jsonResponse(401, unauthorized));
-    }
+    // Explicit routes win, so a test can opt into an authenticated session
+    // via an /auth/me entry; everyone else keeps the signed-out default.
     for (const [needle, response] of routes) {
       if (target.includes(needle)) return Promise.resolve(response);
+    }
+    if (target.includes('/auth/me') || target.includes('/auth/refresh')) {
+      return Promise.resolve(jsonResponse(401, unauthorized));
     }
     return Promise.reject(new Error(`unexpected fetch: ${target}`));
   });
 }
 
-function renderList() {
+function renderList(state) {
   return render(
     <AuthProvider>
-      <MemoryRouter initialEntries={['/notes']}>
+      <MemoryRouter initialEntries={[{ pathname: '/notes', state }]}>
         <NotesPage />
       </MemoryRouter>
     </AuthProvider>,
@@ -58,6 +87,7 @@ function renderList() {
 
 afterEach(() => {
   delete globalThis.fetch;
+  io.mockReset();
 });
 
 describe('notes list page', () => {
@@ -150,5 +180,82 @@ describe('notes list page', () => {
       },
       { timeout: 3000 },
     );
+  });
+
+  it('refetches silently when a realtime note event arrives', async () => {
+    io.mockImplementation(() => makeFakeSocket());
+    const session = {
+      id: 'u1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const freshNote = {
+      id: 'n2',
+      title: 'Fresh bread',
+      excerpt: 'Bakery opens at eight',
+      isPinned: false,
+      tags: [],
+      createdAt: '2026-11-03T08:00:00.000Z',
+      updatedAt: '2026-11-03T08:00:00.000Z',
+    };
+
+    let listCalls = 0;
+    let loadingDuringSecondFetch = null;
+    globalThis.fetch = jest.fn((url) => {
+      const target = String(url);
+      if (target.includes('/auth/me')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: { user: session } }));
+      }
+      if (target.includes('/tags')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: [] }));
+      }
+      if (target.includes('notes?')) {
+        listCalls += 1;
+        if (listCalls === 2) {
+          // The silent refresh must keep the current rows on screen instead
+          // of flashing the loading state over live content.
+          loadingDuringSecondFetch = Boolean(screen.queryByText('Loading notes'));
+        }
+        const data = listCalls === 1 ? [groceryNote] : [groceryNote, freshNote];
+        return Promise.resolve(jsonResponse(200, { success: true, data, meta }));
+      }
+      return Promise.reject(new Error(`unexpected fetch: ${target}`));
+    });
+
+    renderList();
+
+    expect(await screen.findByRole('link', { name: /Grocery list/ })).toBeInTheDocument();
+    await waitFor(() => expect(io).toHaveBeenCalledTimes(1));
+
+    lastSocket().fire('note:created', freshNote);
+
+    const freshRow = await screen.findByRole('link', { name: /Fresh bread/ }, { timeout: 3000 });
+    expect(freshRow).toBeInTheDocument();
+    expect(listCalls).toBe(2);
+    expect(loadingDuringSecondFetch).toBe(false);
+  });
+
+  it('shows the notice left by a note deleted in another session', async () => {
+    io.mockImplementation(() => makeFakeSocket());
+    const session = {
+      id: 'u1',
+      fullName: 'Ada Lovelace',
+      email: 'ada@example.com',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    globalThis.fetch = makeFetch([
+      ['/auth/me', jsonResponse(200, { success: true, data: { user: session } })],
+      ['/tags', jsonResponse(200, { success: true, data: [] })],
+      ['notes?', jsonResponse(200, { success: true, data: [groceryNote], meta })],
+    ]);
+
+    renderList({ notice: 'That note was deleted in another session.' });
+
+    expect(
+      await screen.findByText('That note was deleted in another session.'),
+    ).toBeInTheDocument();
+    // The list itself is untouched: still the caller's own rows.
+    expect(await screen.findByRole('link', { name: /Grocery list/ })).toBeInTheDocument();
   });
 });
