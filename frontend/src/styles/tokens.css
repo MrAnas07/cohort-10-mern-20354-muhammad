@@ -1,0 +1,81 @@
+/* Design tokens: the single source of truth for colour, space, radius, type,
+   shadow and motion. Neutral zinc base with one muted green accent - no
+   gradients, glows or decorative colour. Components below consume these
+   variables only, so a retheme touches this file alone. */
+
+:root {
+  /* Colour - neutral ramp */
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-sunken: #f4f4f5;
+  --surface-hover: #f4f4f5;
+  --surface-inset: #fafafa;
+
+  --text: #18181b;
+  --text-muted: #71717a;
+  --text-faint: #a1a1aa;
+
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+
+  /* Colour - one muted accent */
+  --accent: #146b57;
+  --accent-hover: #0f5545;
+  --accent-soft: #eaf4f1;
+  --accent-border: #cbe3db;
+  --on-accent: #ffffff;
+
+  /* Colour - semantic */
+  --danger: #b42318;
+  --danger-hover: #911d15;
+  --danger-bg: #fef3f2;
+  --danger-border: #f5cdc9;
+  --success: #15803d;
+  --success-bg: #f0fdf4;
+  --success-border: #cbe9d6;
+
+  /* Space - 4px rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Shadow - soft and rare */
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 8%), 0 1px 2px -1px rgb(0 0 0 / 6%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 8%);
+
+  /* Motion - one easing curve, three durations */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 250ms;
+
+  /* Layout */
+  --content-max: 880px;
+  --editor-max: 720px;
+  --control-height: 38px;
+}
