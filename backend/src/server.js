@@ -4,6 +4,7 @@ const app = require('./app');
 const env = require('./config/env');
 const { logger } = require('./config/logger');
 const { knex } = require('./config/db');
+const { initRealtime, closeRealtime } = require('./realtime');
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -18,6 +19,10 @@ const server = app.listen(env.PORT, (err) => {
   logger.info({ port: env.PORT, environment: env.NODE_ENV }, 'app.started');
 });
 
+// Socket.IO shares the HTTP server: handshakes authenticate with the
+// access_token cookie and join user:<id> rooms (see realtime.js).
+initRealtime(server);
+
 function shutdown(signal) {
   logger.info({ signal }, 'app.shutdown');
 
@@ -27,15 +32,21 @@ function shutdown(signal) {
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
 
-  server.close(async () => {
-    try {
-      // Release the PostgreSQL pool so the process can exit cleanly.
-      await knex.destroy();
-    } catch (err) {
-      logger.error({ err }, 'app.db_close_failed');
-    }
-    clearTimeout(forceExit);
-    process.exit(0);
+  // Socket.IO closes first: it disconnects live sockets and stops the
+  // engine keep-alives that would otherwise hold server.close open. If the
+  // engine already closed the HTTP server, server.close calls back with
+  // ERR_SERVER_NOT_RUNNING and the cleanup below still runs.
+  closeRealtime().finally(() => {
+    server.close(async () => {
+      try {
+        // Release the PostgreSQL pool so the process can exit cleanly.
+        await knex.destroy();
+      } catch (err) {
+        logger.error({ err }, 'app.db_close_failed');
+      }
+      clearTimeout(forceExit);
+      process.exit(0);
+    });
   });
 }
 

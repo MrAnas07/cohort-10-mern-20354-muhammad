@@ -7,6 +7,10 @@ const noteRepository = require('../repositories/note.repository');
 const tagRepository = require('../repositories/tag.repository');
 const { extractPlainText } = require('../utils/editorContent');
 const { buildMeta } = require('../utils/pagination');
+// Realtime fan-out (Socket.IO): each emit below runs only after the write
+// committed, targets the owner's user:<id> room, and is a no-op when no
+// socket layer is initialised (unit tests, shutdown).
+const realtime = require('../realtime');
 
 const EXCERPT_LENGTH = 200;
 
@@ -99,6 +103,7 @@ async function create(userId, input) {
 
   // Logs carry ids only - never title or content, which are user data.
   logger.info({ event: 'note.created', userId, noteId: note.id }, 'Note created');
+  realtime.emitNoteCreated(userId, note);
   return note;
 }
 
@@ -139,6 +144,7 @@ async function update(userId, id, patch) {
     { event: 'note.updated', userId, noteId: id, fields: Object.keys(patch) },
     'Note updated',
   );
+  realtime.emitNoteUpdated(userId, note);
   return note;
 }
 
@@ -146,6 +152,7 @@ async function remove(userId, id) {
   const deleted = await noteRepository.remove(id, userId);
   if (!deleted) throw new NotFoundError('Note not found');
   logger.info({ event: 'note.deleted', userId, noteId: id }, 'Note deleted');
+  realtime.emitNoteDeleted(userId, id);
 }
 
 module.exports = { list, get, create, update, remove };
