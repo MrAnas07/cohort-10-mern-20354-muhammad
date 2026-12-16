@@ -1,6 +1,17 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import {
+  Bold,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  Link,
+  List,
+  ListOrdered,
+  RemoveFormatting,
+} from 'lucide-react';
 import { isSafeLinkHref } from '../lib/editorDoc';
 
 // Rich text surface for note content. The schema is pinned to the backend
@@ -21,10 +32,10 @@ const STARTER_KIT = StarterKit.configure({
   },
 });
 
-function ToolbarButton({ label, active, disabled, onClick, className, children }) {
+function ToolbarButton({ label, active, disabled, onClick, children }) {
   return (
     <button
-      className={`editor-btn${className ? ` ${className}` : ''}`}
+      className="editor-btn"
       type="button"
       aria-label={label}
       aria-pressed={active}
@@ -36,8 +47,22 @@ function ToolbarButton({ label, active, disabled, onClick, className, children }
   );
 }
 
-export default function RichTextEditor({ initialContent, labelId, control, invalid, describedBy }) {
+function ToolbarSeparator() {
+  return <span className="toolbar-separator" aria-hidden="true" />;
+}
+
+export default function RichTextEditor({
+  initialContent,
+  labelId,
+  control,
+  invalid,
+  describedBy,
+  onDirtyChange,
+}) {
   const [linkError, setLinkError] = useState('');
+  // Post-load document as a ref so both the parent's isDirty() check and the
+  // toolbar's live dirty signal compare against the same snapshot.
+  const initialJsonRef = useRef(null);
 
   const editor = useEditor({
     // Created in an effect rather than during render: onCreate then runs
@@ -48,14 +73,21 @@ export default function RichTextEditor({ initialContent, labelId, control, inval
     onCreate: ({ editor: created }) => {
       // Capture the post-load (normalized) JSON once, so an untouched editor
       // compares equal at save time and PATCH skips the content field.
-      let initialJson = JSON.stringify(created.getJSON());
+      initialJsonRef.current = JSON.stringify(created.getJSON());
       control.current = {
         getJSON: () => created.getJSON(),
-        isDirty: () => JSON.stringify(created.getJSON()) !== initialJson,
+        isDirty: () => JSON.stringify(created.getJSON()) !== initialJsonRef.current,
         markClean: () => {
-          initialJson = JSON.stringify(created.getJSON());
+          initialJsonRef.current = JSON.stringify(created.getJSON());
         },
       };
+    },
+    onUpdate: ({ editor: updated }) => {
+      // Live "unsaved changes" signal for the action bar; undoing back to the
+      // loaded document reports clean again.
+      if (typeof onDirtyChange === 'function') {
+        onDirtyChange(JSON.stringify(updated.getJSON()) !== initialJsonRef.current);
+      }
     },
     editorProps: {
       attributes: {
@@ -105,29 +137,30 @@ export default function RichTextEditor({ initialContent, labelId, control, inval
       <div className="editor-toolbar" role="group" aria-label="Formatting">
         <ToolbarButton
           label="Bold"
-          className="editor-btn-strong"
           active={editor?.isActive('bold')}
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleBold().run()}
         >
-          B
+          <Bold size={15} />
         </ToolbarButton>
         <ToolbarButton
           label="Italic"
-          className="editor-btn-em"
           active={editor?.isActive('italic')}
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleItalic().run()}
         >
-          I
+          <Italic size={15} />
         </ToolbarButton>
+
+        <ToolbarSeparator />
+
         <ToolbarButton
           label="Heading 1"
           active={editor?.isActive('heading', { level: 1 })}
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
         >
-          H1
+          <Heading1 size={15} />
         </ToolbarButton>
         <ToolbarButton
           label="Heading 2"
@@ -135,7 +168,7 @@ export default function RichTextEditor({ initialContent, labelId, control, inval
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
         >
-          H2
+          <Heading2 size={15} />
         </ToolbarButton>
         <ToolbarButton
           label="Heading 3"
@@ -143,15 +176,18 @@ export default function RichTextEditor({ initialContent, labelId, control, inval
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
         >
-          H3
+          <Heading3 size={15} />
         </ToolbarButton>
+
+        <ToolbarSeparator />
+
         <ToolbarButton
           label="Bulleted list"
           active={editor?.isActive('bulletList')}
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleBulletList().run()}
         >
-          •
+          <List size={15} />
         </ToolbarButton>
         <ToolbarButton
           label="Numbered list"
@@ -159,22 +195,25 @@ export default function RichTextEditor({ initialContent, labelId, control, inval
           disabled={!editor}
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
         >
-          1.
+          <ListOrdered size={15} />
         </ToolbarButton>
+
+        <ToolbarSeparator />
+
         <ToolbarButton
           label={editor?.isActive('link') ? 'Remove link' : 'Add link'}
           active={editor?.isActive('link')}
           disabled={!editor}
           onClick={handleLink}
         >
-          Link
+          <Link size={15} />
         </ToolbarButton>
         <ToolbarButton
           label="Clear formatting"
           disabled={!editor}
           onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
         >
-          Clear
+          <RemoveFormatting size={15} />
         </ToolbarButton>
       </div>
 

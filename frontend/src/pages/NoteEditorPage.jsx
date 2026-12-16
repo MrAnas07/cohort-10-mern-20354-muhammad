@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import RichTextEditor from '../components/RichTextEditor';
 import api, { ApiError, fieldErrorsFrom } from '../lib/api';
 import { EMPTY_DOC } from '../lib/editorDoc';
@@ -40,6 +41,13 @@ function networkMessage(error) {
   return 'Could not reach the server. Check your connection and try again.';
 }
 
+// One calm line in the action bar: whether the form still holds edits the
+// server has not seen.
+function saveStatusText(dirty, isCreate) {
+  if (dirty) return 'Unsaved changes';
+  return isCreate ? 'No changes yet' : 'All changes saved';
+}
+
 export default function NoteEditorPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -64,6 +72,10 @@ export default function NoteEditorPage() {
   // The open note changed in another session: a calm banner with an
   // explicit reload, so a remote write never silently discards the screen.
   const [remoteUpdate, setRemoteUpdate] = useState(false);
+  // Last state the server confirmed, so the action bar can tell "Unsaved
+  // changes" from "All changes saved" without guessing.
+  const [baseline, setBaseline] = useState({ title: '', tagsRaw: '', isPinned: false });
+  const [contentDirty, setContentDirty] = useState(false);
   const cancelDeleteRef = useRef(null);
   // Synchronous mirrors of saving / deleting for the socket handlers: an
   // event can land the same millisecond a save starts, before React has
@@ -74,13 +86,17 @@ export default function NoteEditorPage() {
   // a ref keeps the save path free of editor-state re-renders.
   const contentControl = useRef(null);
 
-  // Move focus onto the safe choice when the confirm panel opens, so keyboard
-  // users land inside the dialog instead of hunting for it (jsx-a11y keeps
-  // us off the autoFocus prop).
+  // Move focus onto the safe choice when the confirm dialog opens, so keyboard
+  // users land inside it instead of hunting for it (jsx-a11y keeps us off the
+  // autoFocus prop); Escape is the usual way back out.
   useEffect(() => {
-    if (confirmingDelete && cancelDeleteRef.current) {
-      cancelDeleteRef.current.focus();
+    if (!confirmingDelete) return undefined;
+    if (cancelDeleteRef.current) cancelDeleteRef.current.focus();
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') setConfirmingDelete(false);
     }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [confirmingDelete]);
 
   useEffect(() => {
@@ -94,11 +110,16 @@ export default function NoteEditorPage() {
       .then((payload) => {
         if (!active) return;
         const note = payload.note;
-        setTitle(note.title || '');
+        const loadedTags = (note.tags || []).join(', ');
+        const loadedTitle = note.title || '';
+        const loadedPinned = Boolean(note.isPinned);
+        setTitle(loadedTitle);
         setInitialContent(note.content || '');
-        setTagsRaw((note.tags || []).join(', '));
-        setIsPinned(Boolean(note.isPinned));
+        setTagsRaw(loadedTags);
+        setIsPinned(loadedPinned);
         setUpdatedAt(note.updatedAt || '');
+        setBaseline({ title: loadedTitle, tagsRaw: loadedTags, isPinned: loadedPinned });
+        setContentDirty(false);
         setLoadStatus('ready');
       })
       .catch((error) => {
@@ -137,6 +158,14 @@ export default function NoteEditorPage() {
     if (payload.updatedAt === updatedAt) return;
     setRemoteUpdate(true);
   });
+
+  // The action bar's honest status: anything typed here that the server has
+  // not confirmed yet counts as unsaved, content included.
+  const dirty =
+    contentDirty ||
+    title !== baseline.title ||
+    tagsRaw !== baseline.tagsRaw ||
+    isPinned !== baseline.isPinned;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -184,6 +213,8 @@ export default function NoteEditorPage() {
         if (control && control.isDirty()) body.content = control.getJSON();
         const updated = await api.patch(`/notes/${id}`, body);
         if (control) control.markClean();
+        setContentDirty(false);
+        setBaseline({ title: trimmedTitle, tagsRaw, isPinned });
         setUpdatedAt(updated.note.updatedAt || '');
         setSavedNote(true);
       }
@@ -223,6 +254,7 @@ export default function NoteEditorPage() {
   if (!isCreate && loadStatus === 'loading') {
     return (
       <p className="route-loading" role="status">
+        <span className="spinner" aria-hidden="true" />
         Loading note…
       </p>
     );
@@ -237,6 +269,7 @@ export default function NoteEditorPage() {
           <p className="empty-copy">It may have been deleted, or it belongs to another account.</p>
           <p className="empty-copy">
             <Link className="btn btn-inline" to="/notes">
+              <ArrowLeft size={15} aria-hidden="true" />
               Back to notes
             </Link>
           </p>
@@ -261,6 +294,7 @@ export default function NoteEditorPage() {
         </div>
         <p className="empty-copy">
           <Link className="btn btn-inline" to="/notes">
+            <ArrowLeft size={15} aria-hidden="true" />
             Back to notes
           </Link>
         </p>
@@ -278,6 +312,7 @@ export default function NoteEditorPage() {
           )}
         </div>
         <Link className="btn" to="/notes">
+          <ArrowLeft size={15} aria-hidden="true" />
           Back to notes
         </Link>
       </div>
@@ -314,7 +349,7 @@ export default function NoteEditorPage() {
             Title
           </label>
           <input
-            className="input"
+            className="input title-input"
             id="note-title"
             name="title"
             type="text"
@@ -341,6 +376,7 @@ export default function NoteEditorPage() {
             control={contentControl}
             invalid={Boolean(fieldErrors.content)}
             describedBy={fieldErrors.content ? 'note-content-error' : 'note-content-hint'}
+            onDirtyChange={setContentDirty}
           />
           {fieldErrors.content ? (
             <p className="field-error" id="note-content-error">
@@ -391,6 +427,11 @@ export default function NoteEditorPage() {
 
         <div className="editor-actions">
           <button className="btn btn-primary" type="submit" disabled={saving || deleting}>
+            {isCreate ? (
+              <Plus size={15} aria-hidden="true" />
+            ) : (
+              <Save size={15} aria-hidden="true" />
+            )}
             {saving ? 'Saving…' : isCreate ? 'Create note' : 'Save changes'}
           </button>
           {!isCreate && !confirmingDelete && (
@@ -400,21 +441,35 @@ export default function NoteEditorPage() {
               onClick={() => setConfirmingDelete(true)}
               disabled={saving || deleting}
             >
+              <Trash2 size={15} aria-hidden="true" />
               Delete note
             </button>
           )}
+          <span className="save-status" data-dirty={dirty ? 'true' : 'false'}>
+            {saveStatusText(dirty, isCreate)}
+          </span>
         </div>
+      </form>
 
-        {confirmingDelete && (
+      {confirmingDelete && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            // Only a press that starts on the backdrop itself dismisses.
+            if (event.target === event.currentTarget) setConfirmingDelete(false);
+          }}
+        >
           <div
-            className="confirm-panel"
+            className="modal"
             role="alertdialog"
+            aria-modal="true"
             aria-labelledby="confirm-delete-title"
             aria-describedby="confirm-delete-copy"
           >
-            <p className="confirm-title" id="confirm-delete-title">
+            <h2 className="confirm-title" id="confirm-delete-title">
               Delete this note?
-            </p>
+            </h2>
             <p className="confirm-copy" id="confirm-delete-copy">
               This permanently removes the note. It cannot be undone.
             </p>
@@ -438,8 +493,8 @@ export default function NoteEditorPage() {
               </button>
             </div>
           </div>
-        )}
-      </form>
+        </div>
+      )}
     </section>
   );
 }

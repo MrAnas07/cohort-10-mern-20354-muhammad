@@ -896,6 +896,7 @@ select.input {
 }
 
 .save-status {
+  margin-left: auto;
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
@@ -947,17 +948,6 @@ select.input {
   display: flex;
   gap: var(--space-2);
   margin-top: var(--space-5);
-}
-
-/* Legacy inline variant kept for any non-modal confirm surface. */
-.confirm-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius);
-  background: var(--danger-bg);
 }
 
 /* --- profile --- */
