@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, FileText, Pin, Plus, Search, X } from 'lucide-react';
 import api, { ApiError } from '../lib/api';
 import useNoteEvents from '../hooks/useNoteEvents';
 
@@ -27,6 +28,22 @@ function formatDate(iso) {
     month: 'short',
     day: 'numeric',
   });
+}
+
+// "2 hours ago" reads faster than a date on a list you scan often; notes
+// older than a week fall back to the absolute date so context is kept.
+function formatRelative(iso) {
+  if (!iso) return '';
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return formatDate(iso);
+  const minutes = Math.floor((Date.now() - time) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+  return formatDate(iso);
 }
 
 export default function NotesPage() {
@@ -158,6 +175,7 @@ export default function NotesPage() {
           <p className="page-lede">Search, open and update the notes in your workspace.</p>
         </div>
         <Link className="btn btn-primary" to="/notes/new">
+          <Plus size={15} aria-hidden="true" />
           New note
         </Link>
       </div>
@@ -173,14 +191,17 @@ export default function NotesPage() {
           <label className="label" htmlFor="notes-search">
             Search notes
           </label>
-          <input
-            className="input"
-            id="notes-search"
-            type="search"
-            placeholder="Title and content"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-          />
+          <div className="input-icon">
+            <Search className="input-icon-glyph" size={15} aria-hidden="true" />
+            <input
+              className="input"
+              id="notes-search"
+              type="search"
+              placeholder="Title and content"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
+          </div>
         </div>
 
         {tagOptions.length > 0 && (
@@ -244,14 +265,22 @@ export default function NotesPage() {
 
       {hasFilters && (
         <button className="btn btn-quiet btn-inline" type="button" onClick={clearFilters}>
+          <X size={14} aria-hidden="true" />
           Clear filters
         </button>
       )}
 
       {status === 'loading' && (
-        <p className="route-loading" role="status">
-          Loading notes…
-        </p>
+        <div className="skeleton-list" role="status">
+          <span className="sr-only">Loading notes</span>
+          {[0, 1, 2].map((row) => (
+            <div className="skeleton-card" key={row} aria-hidden="true">
+              <span className="skeleton-line" style={{ width: '42%' }} />
+              <span className="skeleton-line" style={{ width: '86%' }} />
+              <span className="skeleton-line" style={{ width: '64%' }} />
+            </div>
+          ))}
+        </div>
       )}
 
       {status === 'error' && (
@@ -269,6 +298,7 @@ export default function NotesPage() {
 
       {status === 'ready' && notes.length === 0 && (
         <div className="empty-state">
+          <FileText className="empty-icon" size={28} aria-hidden="true" />
           <h2 className="empty-title">
             {hasFilters ? 'No notes match your filters' : 'No notes yet'}
           </h2>
@@ -280,12 +310,14 @@ export default function NotesPage() {
           {hasFilters ? (
             <p className="empty-copy">
               <button className="btn btn-inline" type="button" onClick={clearFilters}>
+                <X size={14} aria-hidden="true" />
                 Clear filters
               </button>
             </p>
           ) : (
             <p className="empty-copy">
               <Link className="btn btn-primary btn-inline" to="/notes/new">
+                <Plus size={15} aria-hidden="true" />
                 New note
               </Link>
             </p>
@@ -295,12 +327,17 @@ export default function NotesPage() {
 
       {status === 'ready' && notes.length > 0 && (
         <ul className="note-list">
-          {notes.map((note) => (
-            <li className="note-item" key={note.id}>
+          {notes.map((note, index) => (
+            <li className="note-item" key={note.id} style={{ '--stagger': Math.min(index, 8) }}>
               <Link className="note-item-link" to={`/notes/${note.id}`}>
                 <span className="note-item-head">
                   <span className="note-item-title">{note.title}</span>
-                  {note.isPinned && <span className="pin-badge">Pinned</span>}
+                  {note.isPinned && (
+                    <span className="pin-badge">
+                      <Pin size={11} aria-hidden="true" />
+                      Pinned
+                    </span>
+                  )}
                 </span>
                 <span className="note-item-excerpt">
                   {note.excerpt ? note.excerpt : 'No content yet.'}
@@ -313,7 +350,7 @@ export default function NotesPage() {
                       </span>
                     ))}
                   </span>
-                  <span className="note-date">Updated {formatDate(note.updatedAt)}</span>
+                  <span className="note-date">Updated {formatRelative(note.updatedAt)}</span>
                 </span>
               </Link>
             </li>
@@ -329,6 +366,7 @@ export default function NotesPage() {
             disabled={page <= 1}
             onClick={() => setPage((current) => current - 1)}
           >
+            <ChevronLeft size={15} aria-hidden="true" />
             Previous
           </button>
           <span className="page-status">
@@ -341,6 +379,7 @@ export default function NotesPage() {
             onClick={() => setPage((current) => current + 1)}
           >
             Next
+            <ChevronRight size={15} aria-hidden="true" />
           </button>
         </nav>
       )}
