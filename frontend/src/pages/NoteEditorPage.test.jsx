@@ -160,7 +160,7 @@ function renderCreate() {
       <MemoryRouter initialEntries={['/notes/new']}>
         <Routes>
           <Route path="/notes/new" element={<NoteEditorPage />} />
-          <Route path="/notes/:id" element={<p>Note detail opened</p>} />
+          <Route path="/notes" element={<p>Notes list</p>} />
         </Routes>
       </MemoryRouter>
     </AuthProvider>,
@@ -203,7 +203,7 @@ describe('note editor - create', () => {
     expect(posted).toBe(false);
   });
 
-  it('posts the note with doc-shaped content and tags, then opens it', async () => {
+  it('posts the note with doc-shaped content and tags, then returns to the list', async () => {
     globalThis.fetch = makeFetch([
       [
         '/notes',
@@ -222,7 +222,8 @@ describe('note editor - create', () => {
     await userEvent.type(screen.getByLabelText('Tags'), 'work, planning, Work');
     await userEvent.click(screen.getByRole('button', { name: 'Create note' }));
 
-    expect(await screen.findByText('Note detail opened')).toBeInTheDocument();
+    // Create lands on the dashboard, not back on the editor.
+    expect(await screen.findByText('Notes list')).toBeInTheDocument();
 
     const call = globalThis.fetch.mock.calls.find(
       ([url, init]) => init && init.method === 'POST' && String(url).includes('/notes'),
@@ -282,7 +283,8 @@ describe('note editor - detail and edit', () => {
       expect(body).not.toHaveProperty('content');
     });
 
-    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+    // A successful PATCH returns to the dashboard.
+    expect(await screen.findByText('Notes list')).toBeInTheDocument();
   });
 
   it('includes content in PATCH only when the editor changed', async () => {
@@ -311,7 +313,7 @@ describe('note editor - detail and edit', () => {
         content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Weekly shop and more' }] }],
       });
     });
-    expect(await screen.findByText('Changes saved.')).toBeInTheDocument();
+    expect(await screen.findByText('Notes list')).toBeInTheDocument();
   });
 
   it('shows the friendly 404 state for a missing or foreign note', async () => {
@@ -381,10 +383,23 @@ describe('note editor - realtime events', () => {
 
   it('stays quiet when the user’s own save echoes back over the socket', async () => {
     io.mockImplementation(() => makeFakeSocket());
-    globalThis.fetch = makeFetch([
-      ['/auth/me', jsonResponse(200, { success: true, data: { user: sessionUser } })],
-      ['/notes/n1', jsonResponse(200, { success: true, data: { note: storedNote } })],
-    ]);
+    // Hold the PATCH open so the echo can arrive while the save is in flight
+    // - that is exactly when savingRef has to suppress the banner.
+    let resolvePatch;
+    const patchGate = new Promise((resolve) => {
+      resolvePatch = resolve;
+    });
+    globalThis.fetch = jest.fn((url, init) => {
+      const target = String(url);
+      if (init && init.method === 'PATCH') return patchGate;
+      if (target.includes('/auth/me')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: { user: sessionUser } }));
+      }
+      if (target.includes('/notes/n1')) {
+        return Promise.resolve(jsonResponse(200, { success: true, data: { note: storedNote } }));
+      }
+      return Promise.reject(new Error(`unexpected fetch: ${target}`));
+    });
 
     renderDetail();
 
@@ -395,12 +410,29 @@ describe('note editor - realtime events', () => {
     await userEvent.clear(titleInput);
     await userEvent.type(titleInput, 'Grocery list v2');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Changes saved.');
+    await waitFor(() =>
+      expect(globalThis.fetch.mock.calls.some(([, init]) => init && init.method === 'PATCH')).toBe(
+        true,
+      ),
+    );
 
-    // The server echoes the same write to the author's own room: same id,
-    // same updatedAt as the PATCH response the form already holds.
-    lastSocket().fire('note:updated', { ...storedNote, title: 'Grocery list v2' });
+    // The server echoes the write to the author's own room with a fresh
+    // updatedAt while the PATCH is still in flight: no banner, no reload.
+    lastSocket().fire('note:updated', {
+      ...storedNote,
+      title: 'Grocery list v2',
+      updatedAt: '2026-11-09T10:00:00.000Z',
+    });
+    expect(screen.queryByText('This note was changed in another session.')).not.toBeInTheDocument();
 
+    resolvePatch(
+      jsonResponse(200, {
+        success: true,
+        data: { note: { ...storedNote, title: 'Grocery list v2' } },
+      }),
+    );
+    // Save succeeded: straight back to the dashboard, still no banner.
+    expect(await screen.findByText('Notes list')).toBeInTheDocument();
     expect(screen.queryByText('This note was changed in another session.')).not.toBeInTheDocument();
   });
 

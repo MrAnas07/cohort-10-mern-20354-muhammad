@@ -66,7 +66,6 @@ export default function NoteEditorPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [savedNote, setSavedNote] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // The open note changed in another session: a calm banner with an
@@ -77,6 +76,7 @@ export default function NoteEditorPage() {
   const [baseline, setBaseline] = useState({ title: '', tagsRaw: '', isPinned: false });
   const [contentDirty, setContentDirty] = useState(false);
   const cancelDeleteRef = useRef(null);
+  const modalRef = useRef(null);
   // Synchronous mirrors of saving / deleting for the socket handlers: an
   // event can land the same millisecond a save starts, before React has
   // committed the state change, and the echo guards must be accurate then.
@@ -88,15 +88,48 @@ export default function NoteEditorPage() {
 
   // Move focus onto the safe choice when the confirm dialog opens, so keyboard
   // users land inside it instead of hunting for it (jsx-a11y keeps us off the
-  // autoFocus prop); Escape is the usual way back out.
+  // autoFocus prop). While it is open the page behind it stops scrolling and
+  // Tab stays inside the dialog; Escape is the usual way back out.
   useEffect(() => {
     if (!confirmingDelete) return undefined;
     if (cancelDeleteRef.current) cancelDeleteRef.current.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     function handleKeyDown(event) {
-      if (event.key === 'Escape') setConfirmingDelete(false);
+      if (event.key === 'Escape') {
+        setConfirmingDelete(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const root = modalRef.current;
+      if (!root) return;
+      const focusables = Array.from(
+        root.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      const outside = !root.contains(active);
+      if (event.shiftKey) {
+        if (outside || active === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (outside || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [confirmingDelete]);
 
   useEffect(() => {
@@ -171,7 +204,6 @@ export default function NoteEditorPage() {
     event.preventDefault();
     setFormError('');
     setFieldErrors({});
-    setSavedNote(false);
 
     // Cheap client-side checks mirroring note.schemas.js; the server stays
     // the source of truth and its field errors land in fieldErrors below.
@@ -204,19 +236,17 @@ export default function NoteEditorPage() {
           isPinned,
         };
         if (tags.length > 0) body.tags = tags;
-        const created = await api.post('/notes', body);
-        navigate(`/notes/${created.note.id}`, { replace: true });
+        await api.post('/notes', body);
+        // Create lands on the dashboard too: the list is where the note now
+        // lives, and the router state carries a one-shot success notice.
+        navigate('/notes', { replace: true, state: { notice: 'Note created.' } });
       } else {
         const body = { title: trimmedTitle, tags, isPinned };
         // Content travels only when it changed, so a title-only save keeps
         // the original rich document untouched (Phase 08 behaviour kept).
         if (control && control.isDirty()) body.content = control.getJSON();
-        const updated = await api.patch(`/notes/${id}`, body);
-        if (control) control.markClean();
-        setContentDirty(false);
-        setBaseline({ title: trimmedTitle, tagsRaw, isPinned });
-        setUpdatedAt(updated.note.updatedAt || '');
-        setSavedNote(true);
+        await api.patch(`/notes/${id}`, body);
+        navigate('/notes', { replace: true, state: { notice: 'Changes saved.' } });
       }
     } catch (error) {
       if (error instanceof ApiError) {
@@ -322,11 +352,6 @@ export default function NoteEditorPage() {
           {formError}
         </p>
       )}
-      {savedNote && (
-        <p className="banner banner-success" role="status">
-          Changes saved.
-        </p>
-      )}
       {remoteUpdate && (
         <div className="banner banner-info" role="status">
           <p>This note was changed in another session.</p>
@@ -375,16 +400,12 @@ export default function NoteEditorPage() {
             labelId="note-content-label"
             control={contentControl}
             invalid={Boolean(fieldErrors.content)}
-            describedBy={fieldErrors.content ? 'note-content-error' : 'note-content-hint'}
+            describedBy={fieldErrors.content ? 'note-content-error' : undefined}
             onDirtyChange={setContentDirty}
           />
-          {fieldErrors.content ? (
+          {fieldErrors.content && (
             <p className="field-error" id="note-content-error">
               {fieldErrors.content}
-            </p>
-          ) : (
-            <p className="hint" id="note-content-hint">
-              Format with the toolbar - bold, headings, lists and http/https/mailto links.
             </p>
           )}
         </div>
@@ -462,6 +483,7 @@ export default function NoteEditorPage() {
         >
           <div
             className="modal"
+            ref={modalRef}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-delete-title"
