@@ -21,18 +21,31 @@
   /* Colour - one muted accent */
   --accent: #146b57;
   --accent-hover: #0f5545;
+  --accent-solid: #146b57;
+  --accent-solid-hover: #0f5545;
   --accent-soft: #eaf4f1;
   --accent-border: #cbe3db;
   --on-accent: #ffffff;
 
-  /* Colour - semantic */
+  /* Colour - semantic. --danger is the readable red (text, banners);
+     --danger-solid paints buttons, with --on-danger on top of it. */
   --danger: #b42318;
-  --danger-hover: #911d15;
+  --danger-solid: #b42318;
+  --danger-solid-hover: #911d15;
+  --on-danger: #ffffff;
   --danger-bg: #fef3f2;
   --danger-border: #f5cdc9;
   --success: #15803d;
   --success-bg: #f0fdf4;
   --success-border: #cbe9d6;
+
+  /* Colour - overlays and skeleton shimmer (theme-specific) */
+  --backdrop: rgb(9 9 11 / 48%);
+  --skeleton-a: #ececee;
+  --skeleton-b: #f6f6f7;
+
+  /* Colour - scheme hint for native controls and scrollbars */
+  color-scheme: light;
 
   /* Space - 4px rhythm */
   --space-1: 4px;
@@ -67,6 +80,7 @@
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 8%), 0 1px 2px -1px rgb(0 0 0 / 6%);
   --shadow-md: 0 4px 12px rgb(0 0 0 / 8%);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 12%), 0 4px 12px rgb(0 0 0 / 6%);
 
   /* Motion - one easing curve, three durations */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -78,4 +92,54 @@
   --content-max: 880px;
   --editor-max: 720px;
   --control-height: 38px;
+}
+
+/* --- dark theme ---
+   Same zinc neutrals one shade deeper and the same muted green accent,
+   re-tuned so text, borders and buttons keep their contrast on dark
+   surfaces. Applied by [data-theme='dark'] on <html> (see index.html);
+   the light block above stays the default. */
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #09090b;
+  --surface: #18181b;
+  --surface-sunken: #27272a;
+  --surface-hover: #27272a;
+  --surface-inset: #131316;
+
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --text-faint: #71717a;
+
+  --border: #27272a;
+  --border-strong: #3f3f46;
+
+  --accent: #3ea88b;
+  --accent-hover: #52bfa0;
+  --accent-solid: #157a64;
+  --accent-solid-hover: #0f6653;
+  --accent-soft: #0f2b24;
+  --accent-border: #1d4a3f;
+  --on-accent: #ffffff;
+
+  --danger: #f97066;
+  --danger-solid: #b42318;
+  --danger-solid-hover: #911d15;
+  --on-danger: #ffffff;
+  --danger-bg: #2a1512;
+  --danger-border: #5c241d;
+  --success: #4ade80;
+  --success-bg: #0b2e16;
+  --success-border: #14532d;
+
+  --backdrop: rgb(0 0 0 / 55%);
+  --skeleton-a: #27272a;
+  --skeleton-b: #3f3f46;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 50%), 0 1px 2px -1px rgb(0 0 0 / 40%);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 50%);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 55%), 0 4px 12px rgb(0 0 0 / 40%);
 }

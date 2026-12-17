@@ -95,7 +95,7 @@ a:hover {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--accent-solid);
   color: var(--on-accent);
 }
 
@@ -236,27 +236,27 @@ a:hover {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: var(--on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
   color: var(--on-accent);
 }
 
 .btn-danger {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #ffffff;
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: var(--on-danger);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--danger-hover);
-  border-color: var(--danger-hover);
-  color: #ffffff;
+  background: var(--danger-solid-hover);
+  border-color: var(--danger-solid-hover);
+  color: var(--on-danger);
 }
 
 .btn-quiet {
@@ -591,7 +591,12 @@ select.input {
 .skeleton-line {
   height: 12px;
   border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, #ececee 25%, #f6f6f7 37%, #ececee 63%);
+  background: linear-gradient(
+    90deg,
+    var(--skeleton-a) 25%,
+    var(--skeleton-b) 37%,
+    var(--skeleton-a) 63%
+  );
   background-size: 400% 100%;
   animation: shimmer 1.4s ease infinite;
 }
@@ -913,6 +918,8 @@ select.input {
 
 /* --- delete confirmation --- */
 
+/* Dimmed wash behind the dialog: a translucent neutral over the page (never
+   a flat grey fill), with the dialog itself lifted on top. */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -921,7 +928,7 @@ select.input {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: rgb(24 24 27 / 45%);
+  background: var(--backdrop);
   animation: fade-in var(--dur-fast) var(--ease) both;
 }
 
@@ -932,7 +939,7 @@ select.input {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-lg);
   animation: modal-in var(--dur-base) var(--ease) both;
 }
 
@@ -1116,11 +1123,16 @@ select.input {
 @media (max-width: 640px) {
   .app-header {
     padding: var(--space-2) var(--space-4);
-    gap: var(--space-3);
+    gap: var(--space-2) var(--space-3);
+    /* Let the header wrap to a second row instead of overflowing: brand and
+       nav on line one, theme and session controls right-aligned below. */
+    flex-wrap: wrap;
   }
 
   .header-left {
     gap: var(--space-3);
+    flex: 1 1 auto;
+    flex-wrap: wrap;
   }
 
   .brand-name {
@@ -1136,6 +1148,11 @@ select.input {
     padding: var(--space-5) var(--space-4);
   }
 
+  .session {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
   .session-user {
     display: none;
   }
@@ -1143,6 +1160,12 @@ select.input {
   .note-controls {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .note-controls .field,
+  .note-controls .control-search {
+    width: 100%;
+    min-width: 0;
   }
 
   .note-list {
@@ -1158,8 +1181,63 @@ select.input {
     text-align: center;
   }
 
+  .editor-actions {
+    gap: var(--space-2);
+  }
+
+  .save-status {
+    margin-left: 0;
+    width: 100%;
+    order: 3;
+  }
+
+  .modal-backdrop {
+    padding: var(--space-4);
+  }
+
+  .modal {
+    max-width: 100%;
+    padding: var(--space-4);
+  }
+
+  .confirm-actions {
+    flex-wrap: wrap;
+  }
+
+  .confirm-actions .btn {
+    flex: 1 1 auto;
+  }
+
   .profile-row {
     grid-template-columns: 1fr;
     gap: 2px;
   }
+}
+
+/* Touch-sized targets where the pointer is a finger: keep every control at
+   least ~44px tall without changing the denser desktop layout. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-inline,
+  .checkbox-inline {
+    min-height: 44px;
+  }
+
+  .nav-link {
+    padding: 11px 12px;
+  }
+
+  .editor-btn {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .password-toggle {
+    min-width: 44px;
+  }
+}
+
+/* The select chevron is a data-URI, so it needs its own dark variant. */
+:root[data-theme='dark'] select.input {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
 }
